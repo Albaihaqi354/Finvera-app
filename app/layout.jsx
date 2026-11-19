@@ -1,4 +1,4 @@
-import { IBM_Plex_Sans, Roboto } from "next/font/google";
+import { IBM_Plex_Sans, Instrument_Serif } from "next/font/google";
 import { ThemeProvider } from "@/components/desktop/ThemeProvider";
 import { I18nProvider } from "@/lib/i18n";
 import { ToastProvider } from "@/components/ui/Toast";
@@ -10,10 +10,13 @@ const ibmPlexSans = IBM_Plex_Sans({
   weight: ["300", "400", "500", "600", "700"],
 });
 
-const roboto = Roboto({
-  variable: "--font-roboto",
+// Editorial display serif — used selectively for headlines & financial figures.
+const instrumentSerif = Instrument_Serif({
+  variable: "--font-instrument-serif",
   subsets: ["latin"],
-  weight: ["300", "400", "500", "700"],
+  weight: ["400"],
+  style: ["normal", "italic"],
+  display: "swap",
 });
 
 export const metadata = {
@@ -36,7 +39,7 @@ export default function RootLayout({ children }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body className={`${ibmPlexSans.variable} ${roboto.variable} antialiased`}>
+      <body className={`${ibmPlexSans.variable} ${instrumentSerif.variable} antialiased`}>
         <ThemeProvider>
           <I18nProvider>
             <ToastProvider>
