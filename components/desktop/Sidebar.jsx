@@ -19,6 +19,9 @@ import {
   mdiClose,
   mdiChevronLeft,
   mdiChevronRight,
+  mdiBullseyeArrow,
+  mdiWalletOutline,
+  mdiHeartPulse,
 } from '@/lib/icons/mdi'
 import { useDesktop } from './DesktopProvider'
 import { useToast } from '@/components/ui/Toast'
@@ -209,6 +212,11 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse
           />
           <SidebarItem path={mdiChartPieOutline} label="Statistics & Analysis" active={isActive('statistics')} onClick={() => navigateTo('statistics')} collapsed={isCollapsed} />
           <SidebarItem path={mdiCompassOutline} label="Insights Explorer" active={isActive('insights')} onClick={() => navigateTo('insights')} collapsed={isCollapsed} />
+
+          <NavSection title="Planning" collapsed={isCollapsed} />
+          <SidebarItem path={mdiBullseyeArrow} label="Financial Goals" active={isActive('goals')} onClick={() => navigateTo('goals')} collapsed={isCollapsed} />
+          <SidebarItem path={mdiWalletOutline} label="Budget" active={isActive('budget')} onClick={() => navigateTo('budget')} collapsed={isCollapsed} />
+          <SidebarItem path={mdiHeartPulse} label="Financial Health" active={isActive('financial-health')} onClick={() => navigateTo('financial-health')} collapsed={isCollapsed} />
 
           <NavSection title="Base Data" collapsed={isCollapsed} />
           <SidebarItem path={mdiCreditCardOutline} label="Accounts" active={isActive('accounts')} onClick={() => navigateTo('accounts')} collapsed={isCollapsed} />
