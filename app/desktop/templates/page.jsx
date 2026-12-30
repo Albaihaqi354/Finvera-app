@@ -244,14 +244,26 @@ export default function TemplatesPage() {
   const openEdit = (t) => { setEditingTpl(t); setIsModalOpen(true) }
   const closeModal = () => { setIsModalOpen(false); setEditingTpl(null) }
 
-  const handleSubmit = (data) => {
-    if (editingTpl) updateTemplate(editingTpl.id, data)
-    else addTemplate(data)
+  const handleSubmit = async (data) => {
+    try {
+      if (editingTpl) await updateTemplate(editingTpl.id, data)
+      else await addTemplate(data)
+    } catch (err) {
+      console.error('Template save failed:', err)
+    }
   }
 
   const handleDeleteClick = (id) => { setTplToDelete(id); setDeleteModalOpen(true) }
-  const confirmDelete = () => {
-    if (tplToDelete) { deleteTemplate(tplToDelete); setTplToDelete(null); setDeleteModalOpen(false) }
+  const confirmDelete = async () => {
+    if (tplToDelete) {
+      try {
+        await deleteTemplate(tplToDelete)
+      } catch (err) {
+        console.error('Delete failed:', err)
+      }
+      setTplToDelete(null)
+      setDeleteModalOpen(false)
+    }
   }
 
   const handleUseTemplate = (tpl) => {

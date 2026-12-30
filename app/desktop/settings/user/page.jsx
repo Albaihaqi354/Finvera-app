@@ -1,12 +1,129 @@
 "use client"
 import { useEffect, useState } from 'react'
-import { Save, User, Mail, Lock, Shield } from 'lucide-react'
-import { api } from '@/lib/api/client'
+import { Save, User, Mail, Lock, Shield, Eye, EyeOff, X } from 'lucide-react'
+import { api, removeToken } from '@/lib/api/client'
 import { useToast } from '@/components/ui/Toast'
+import { useRouter } from 'next/navigation'
+
+// ── Change Password Modal ─────────────────────────────────────────────────────
+
+function ChangePasswordModal({ open, onClose }) {
+  const toast   = useToast()
+  const router  = useRouter()
+  const [form, setForm]     = useState({ currentPassword: '', newPassword: '', confirmPassword: '' })
+  const [show, setShow]     = useState({ current: false, new: false, confirm: false })
+  const [saving, setSaving] = useState(false)
+  const [error, setError]   = useState('')
+
+  useEffect(() => {
+    if (open) { setForm({ currentPassword: '', newPassword: '', confirmPassword: '' }); setError('') }
+  }, [open])
+
+  const set    = (k, v) => setForm(f => ({ ...f, [k]: v }))
+  const toggle = (k)    => setShow(s => ({ ...s, [k]: !s[k] }))
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    if (form.newPassword !== form.confirmPassword) {
+      setError('New password and confirmation do not match')
+      return
+    }
+    if (form.newPassword.length < 8) {
+      setError('New password must be at least 8 characters')
+      return
+    }
+    setSaving(true); setError('')
+    try {
+      await api.users.changePassword({
+        currentPassword: form.currentPassword,
+        newPassword:     form.newPassword,
+      })
+      toast.success('Password changed. Please log in again.')
+      onClose()
+      setTimeout(() => {
+        removeToken()
+        router.push('/auth/signin')
+      }, 1500)
+    } catch (err) {
+      setError(err.message || 'Failed to change password')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!open) return null
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative w-full max-w-sm bg-surface border border-brand-black/10 rounded-2xl shadow-2xl p-6 animate-scale-in">
+        <div className="flex items-center justify-between mb-5">
+          <h3 className="text-base font-bold text-brand-black">Change Password</h3>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-brand-black/5 text-brand-black/40 cursor-pointer transition-colors">
+            <X size={16} />
+          </button>
+        </div>
+
+        {error && (
+          <div className="mb-4 px-3 py-2.5 bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900 rounded-xl text-xs font-semibold text-red-600 dark:text-red-300">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {[
+            { key: 'currentPassword', label: 'Current Password',     showKey: 'current' },
+            { key: 'newPassword',     label: 'New Password',          showKey: 'new'     },
+            { key: 'confirmPassword', label: 'Confirm New Password',  showKey: 'confirm' },
+          ].map(({ key, label, showKey }) => (
+            <div key={key} className="space-y-1.5">
+              <label className="text-xs font-bold text-brand-black/60">{label}</label>
+              <div className="relative">
+                <input
+                  type={show[showKey] ? 'text' : 'password'}
+                  value={form[key]}
+                  onChange={e => set(key, e.target.value)}
+                  required
+                  className="w-full bg-base-light border border-transparent focus:bg-surface focus:border-brand-black/20 rounded-xl px-4 py-2.5 text-sm font-medium text-brand-black/80 outline-none transition-all pr-11"
+                  placeholder="••••••••"
+                  disabled={saving}
+                />
+                <button
+                  type="button"
+                  onClick={() => toggle(showKey)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-brand-black/40 hover:text-brand-black/70 cursor-pointer"
+                >
+                  {show[showKey] ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+            </div>
+          ))}
+
+          <div className="flex gap-3 pt-2">
+            <button
+              type="button" onClick={onClose}
+              className="flex-1 py-2.5 bg-brand-black/5 hover:bg-brand-black/10 text-brand-black rounded-xl text-sm font-semibold cursor-pointer transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit" disabled={saving}
+              className="flex-1 py-2.5 bg-brand-black text-brand-primary rounded-xl text-sm font-semibold hover:bg-brand-black/80 cursor-pointer transition-colors disabled:opacity-50"
+            >
+              {saving ? 'Saving...' : 'Change Password'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+// ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function UserSettingsPage() {
-  const [profile, setProfile] = useState({ username: '', email: '' })
+  const [profile, setProfile]     = useState({ username: '', email: '' })
   const [isLoading, setIsLoading] = useState(false)
+  const [pwModalOpen, setPwModal] = useState(false)
   const toast = useToast()
 
   useEffect(() => {
@@ -135,7 +252,11 @@ export default function UserSettingsPage() {
                     <p className="text-xs font-medium text-brand-black/50">Change your account password</p>
                   </div>
                 </div>
-                <button type="button" className="text-xs font-bold bg-surface border border-brand-black/10 px-4 py-2 rounded-lg hover:bg-brand-black/5 transition-colors shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setPwModal(true)}
+                  className="text-xs font-bold bg-surface border border-brand-black/10 px-4 py-2 rounded-lg hover:bg-brand-black/5 transition-colors shadow-sm cursor-pointer"
+                >
                   Change
                 </button>
               </div>
@@ -149,7 +270,7 @@ export default function UserSettingsPage() {
                     <p className="text-xs font-medium text-brand-black/50">Not configured</p>
                   </div>
                 </div>
-                <button type="button" className="text-xs font-bold bg-brand-black text-brand-primary px-4 py-2 rounded-lg hover:bg-brand-black/80 transition-colors shadow-sm">
+                <button type="button" className="text-xs font-bold bg-brand-black text-brand-primary px-4 py-2 rounded-lg hover:bg-brand-black/80 transition-colors shadow-sm cursor-pointer">
                   Enable
                 </button>
               </div>
@@ -158,6 +279,8 @@ export default function UserSettingsPage() {
 
         </div>
       </div>
+
+      <ChangePasswordModal open={pwModalOpen} onClose={() => setPwModal(false)} />
     </div>
   )
 }

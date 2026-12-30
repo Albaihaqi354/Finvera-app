@@ -1,5 +1,5 @@
 "use client"
-import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
 import { api } from '@/lib/api/client'
 import { CURRENCIES, fetchExchangeRates, convertAmount as convertAmountUtil, formatConverted } from '@/lib/currency'
 
@@ -12,13 +12,16 @@ export function DesktopProvider({ children }) {
   const [accounts, setAccounts] = useState([])
   const [categories, setCategories] = useState([])
   const [tags, setTags] = useState([])
-  // transactions in context are used for aggregation (Overview, Statistics, Insights).
-  // The Transactions page fetches its own paginated data separately.
-  // We load up to 1000 here to keep aggregation accurate.
+  // transactions: last 3 months only — enough for Statistics/Insights detail views.
+  // For totals/charts, use txSummary (computed in DB, no row transfer).
   const [transactions, setTransactions] = useState([])
+  // txSummary: pre-aggregated 12-month income/expense from the backend summary endpoint.
+  const [txSummary, setTxSummary] = useState(null)
   const [templates, setTemplates] = useState([])
   const [scheduled, setScheduled] = useState([])
   const [isLoaded, setIsLoaded] = useState(false)
+  // Keep a ref so getTotalsForRange can read the latest summary without stale closure
+  const txSummaryRef = useRef(null)
 
   const loadData = useCallback(async () => {
     try {
@@ -27,22 +30,31 @@ export function DesktopProvider({ children }) {
         accountsData,
         categoriesData,
         tagsData,
-        transactionsData,
-        scheduledData
+        // Load only last 3 months for detail views (Statistics, Insights, etc.)
+        recentTxData,
+        summaryData,
+        scheduledData,
+        templatesData
       ] = await Promise.all([
         api.users.getProfile().catch(() => null),
         api.accounts.getAll({ limit: 1000 }).catch(() => []),
         api.categories.getAll({ limit: 1000 }).catch(() => []),
         api.tags.getAll({ limit: 1000 }).catch(() => []),
-        api.transactions.getAll({ limit: 1000 }).catch(() => ({ data: [] })),
-        api.scheduled.getAll({ limit: 1000 }).catch(() => [])
+        api.transactions.getAll({
+          limit: 500,
+          startDate: new Date(new Date().setMonth(new Date().getMonth() - 3)).toISOString(),
+        }).catch(() => ({ data: [] })),
+        // Summary: 12-month aggregated totals — computed entirely in the DB
+        api.transactions.summary({ months: 12 }).catch(() => null),
+        api.scheduled.getAll({ limit: 1000 }).catch(() => []),
+        api.templates.getAll({ limit: 500 }).catch(() => [])
       ])
 
       setAccounts(Array.isArray(accountsData) ? accountsData : (accountsData?.data || []))
       setCategories(Array.isArray(categoriesData) ? categoriesData : (categoriesData?.data || []))
       setTags(Array.isArray(tagsData) ? tagsData : (tagsData?.data || []))
 
-      const txs = Array.isArray(transactionsData) ? transactionsData : (transactionsData?.data || [])
+      const txs = Array.isArray(recentTxData) ? recentTxData : (recentTxData?.data || [])
       const normalizedTxs = txs.map(tx => ({
         ...tx,
         accountId: tx.account?.id || tx.accountId,
@@ -52,6 +64,11 @@ export function DesktopProvider({ children }) {
       }))
       setTransactions(normalizedTxs)
 
+      if (summaryData) {
+        setTxSummary(summaryData)
+        txSummaryRef.current = summaryData
+      }
+
       const rawScheduled = Array.isArray(scheduledData) ? scheduledData : (scheduledData?.data || [])
       const normalizedScheduled = rawScheduled.map(s => ({
         ...s,
@@ -60,6 +77,17 @@ export function DesktopProvider({ children }) {
         categoryId: s.category?.id || s.categoryId,
       }))
       setScheduled(normalizedScheduled)
+
+      // Templates — normalize nested → flat IDs to match what the page expects
+      const rawTemplates = Array.isArray(templatesData) ? templatesData : (templatesData?.data || [])
+      const normalizedTemplates = rawTemplates.map(t => ({
+        ...t,
+        accountId:       t.account?.id       || t.accountId,
+        targetAccountId: t.targetAccount?.id || t.targetAccountId,
+        categoryId:      t.category?.id      || t.categoryId,
+        tagIds:          t.tags?.map(tg => tg.id) || t.tagIds || [],
+      }))
+      setTemplates(normalizedTemplates)
 
       const savedVisibility = localStorage.getItem('finvera_balance_visible')
       if (savedVisibility !== null) setIsBalanceVisible(savedVisibility === 'true')
@@ -79,7 +107,8 @@ export function DesktopProvider({ children }) {
     } catch (err) {
       console.error('Failed to load data from API:', err)
       setIsLoaded(true)
-    }  }, [])
+    }
+  }, [])
 
   useEffect(() => {
     loadData()
@@ -282,15 +311,68 @@ export function DesktopProvider({ children }) {
     return { income, expense }
   }, [transactions, currency, exchangeRates])
 
-  // ── Templates (local-only — backend not implemented) ─────────────────────
-  const addTemplate = useCallback((template) => {
-    setTemplates(prev => [...prev, { ...template, id: 'tpl' + Date.now() }])
+  // ── Templates ─────────────────────────────────────────────────────────────
+  const addTemplate = useCallback(async (template) => {
+    try {
+      const res = await api.templates.create({
+        templateName:    template.templateName,
+        type:            template.type,
+        amount:          template.amount || null,
+        accountId:       template.accountId,
+        targetAccountId: template.targetAccountId || undefined,
+        categoryId:      template.categoryId,
+        note:            template.note || '',
+        tagIds:          template.tagIds || [],
+      })
+      const normalized = {
+        ...res,
+        accountId:       res.account?.id       || res.accountId,
+        targetAccountId: res.targetAccount?.id || res.targetAccountId,
+        categoryId:      res.category?.id      || res.categoryId,
+        tagIds:          res.tags?.map(t => t.id) || res.tagIds || [],
+      }
+      setTemplates(prev => [normalized, ...prev])
+      return normalized
+    } catch (err) {
+      console.error(err)
+      throw err
+    }
   }, [])
-  const updateTemplate = useCallback((id, updates) => {
-    setTemplates(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t))
+
+  const updateTemplate = useCallback(async (id, updates) => {
+    try {
+      const res = await api.templates.update(id, {
+        templateName:    updates.templateName,
+        type:            updates.type,
+        amount:          updates.amount || null,
+        accountId:       updates.accountId,
+        targetAccountId: updates.targetAccountId || undefined,
+        categoryId:      updates.categoryId,
+        note:            updates.note || '',
+        tagIds:          updates.tagIds || [],
+      })
+      const normalized = {
+        ...res,
+        accountId:       res.account?.id       || res.accountId,
+        targetAccountId: res.targetAccount?.id || res.targetAccountId,
+        categoryId:      res.category?.id      || res.categoryId,
+        tagIds:          res.tags?.map(t => t.id) || res.tagIds || [],
+      }
+      setTemplates(prev => prev.map(t => t.id === id ? normalized : t))
+    } catch (err) {
+      console.error(err)
+      throw err
+    }
   }, [])
-  const deleteTemplate = useCallback((id) => {
-    setTemplates(prev => prev.filter(t => t.id !== id))
+
+  const deleteTemplate = useCallback(async (id) => {
+    try {
+      await api.templates.delete(id)
+      setTemplates(prev => prev.filter(t => t.id !== id))
+    } catch (err) {
+      console.error(err)
+      throw err
+    }
   }, [])
 
   // ── Scheduled ─────────────────────────────────────────────────────────────
@@ -385,6 +467,7 @@ export function DesktopProvider({ children }) {
       categories, addCategory, updateCategory, deleteCategory,
       tags, addTag, updateTag, deleteTag,
       transactions, addTransaction, updateTransaction, deleteTransaction,
+      txSummary,
       templates, addTemplate, updateTemplate, deleteTemplate,
       scheduled, addScheduled, updateScheduled, deleteScheduled,
       getTotalsForRange,
