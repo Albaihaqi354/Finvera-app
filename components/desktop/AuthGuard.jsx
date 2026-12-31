@@ -20,24 +20,13 @@ export default function AuthGuard({ children }) {
     let cancelled = false
 
     async function verifyToken() {
-      // Fast-path: no token in storage — skip API call
-      const token = typeof window !== 'undefined'
-        ? localStorage.getItem('finvera_token')
-        : null
-
-      if (!token) {
-        router.replace('/auth/signin')
-        return
-      }
-
       try {
-        // This call sends the Bearer token and returns 401 if invalid/expired.
-        // The fetchApi wrapper will call removeToken() and redirect on 401
-        // automatically, so we only need to handle the success case here.
+        // Relies on the HttpOnly cookie sent via credentials: 'include'.
+        // The server validates signature and expiry; on 401 fetchApi redirects.
         await api.users.getProfile()
         if (!cancelled) setReady(true)
       } catch {
-        // Token is invalid or expired — remove stale data and redirect
+        // Session is invalid or expired — clear any legacy data and redirect
         removeToken()
         router.replace('/auth/signin')
       }

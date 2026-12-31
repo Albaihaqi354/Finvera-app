@@ -297,18 +297,29 @@ export function DesktopProvider({ children }) {
     }
   }, [])
 
-  const getTotalsForRange = useCallback((start, end) => {
-    const filtered = transactions.filter(t => {
-      const d = new Date(t.date)
-      return d >= start && d <= end && t.type !== 'transfer'
-    })
-    const income = filtered
-      .filter(t => t.type === 'income')
-      .reduce((s, t) => s + convertAmountUtil(parseFloat(t.amount), t.currency || 'IDR', currency, exchangeRates), 0)
-    const expense = filtered
-      .filter(t => t.type === 'expense')
-      .reduce((s, t) => s + convertAmountUtil(parseFloat(t.amount), t.currency || 'IDR', currency, exchangeRates), 0)
-    return { income, expense }
+  // getTotalsForRange — queries the backend range-summary endpoint so it works
+  // over the full transaction history, not just the 3-month window in context.
+  // Returns a Promise<{ income, expense }>.
+  const getTotalsForRange = useCallback(async (start, end) => {
+    try {
+      const startISO = start instanceof Date ? start.toISOString() : start
+      const endISO   = end   instanceof Date ? end.toISOString()   : end
+      const res = await api.transactions.rangeSummary({ startDate: startISO, endDate: endISO })
+      return {
+        income:  convertAmountUtil(res.income  || 0, 'IDR', currency, exchangeRates),
+        expense: convertAmountUtil(res.expense || 0, 'IDR', currency, exchangeRates),
+      }
+    } catch {
+      // Fallback to in-memory calculation if API fails
+      const filtered = transactions.filter(t => {
+        const d = new Date(t.date)
+        return d >= start && d <= end && t.type !== 'transfer'
+      })
+      return {
+        income:  filtered.filter(t => t.type === 'income').reduce((s, t) => s + convertAmountUtil(parseFloat(t.amount), t.currency || 'IDR', currency, exchangeRates), 0),
+        expense: filtered.filter(t => t.type === 'expense').reduce((s, t) => s + convertAmountUtil(parseFloat(t.amount), t.currency || 'IDR', currency, exchangeRates), 0),
+      }
+    }
   }, [transactions, currency, exchangeRates])
 
   // ── Templates ─────────────────────────────────────────────────────────────
